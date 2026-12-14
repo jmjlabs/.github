@@ -1,0 +1,61 @@
+name: Reusable CI - Python (uv)
+
+on:
+  workflow_call:
+    inputs:
+      python-versions:
+        description: "JSON array of Python versions"
+        type: string
+        default: '["3.13"]'
+      working-directory:
+        description: "Directory containing pyproject.toml"
+        type: string
+        default: "."
+      run-ruff:
+        description: "Run ruff check and format check via uvx"
+        type: boolean
+        default: true
+      test-command:
+        description: "Test command to execute"
+        type: string
+        default: "uv run pytest"
+
+jobs:
+  build-and-test:
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON(inputs.python-versions) }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          working-directory: ${{ inputs.working-directory }}
+
+      - name: Set up Python ${{ matrix.python }}
+        run: uv python install ${{ matrix.python }}
+
+      - name: Sync dependencies
+        run: |
+          if [ -f "uv.lock" ]; then
+            uv sync --frozen --python ${{ matrix.python }}
+          elif [ -f "pyproject.toml" ]; then
+            uv sync --python ${{ matrix.python }}
+          fi
+
+      - name: Lint and format check (Ruff)
+        if: ${{ inputs.run-ruff }}
+        run: |
+          uvx ruff check .
+          uvx ruff format --check .
+
+      - name: Run tests
+        run: ${{ inputs.test-command }}

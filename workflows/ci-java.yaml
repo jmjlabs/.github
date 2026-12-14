@@ -1,0 +1,90 @@
+name: Reusable CI - Java
+
+on:
+  workflow_call:
+    inputs:
+      java-versions:
+        description: "JSON array of Java versions to test against"
+        type: string
+        default: '["25"]'
+      distribution:
+        description: "JDK distribution"
+        type: string
+        default: "temurin"
+      build-tool:
+        description: "Build tool: auto, gradle, or maven"
+        type: string
+        default: "auto"
+      args:
+        description: "Optional build arguments (defaults to 'test' for Gradle and '-B test' for Maven)"
+        type: string
+        default: ""
+      working-directory:
+        description: "Directory containing pom.xml or build.gradle(.kts)"
+        type: string
+        default: "."
+
+jobs:
+  build-and-test:
+    name: Java ${{ matrix.java }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ${{ fromJSON(inputs.java-versions) }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Detect build tool
+        id: detect
+        shell: bash
+        run: |
+          TOOL="${{ inputs.build-tool }}"
+          if [ "$TOOL" = "auto" ]; then
+            if [ -f "pom.xml" ]; then
+              TOOL="maven"
+            elif [ -f "build.gradle" ] || [ -f "build.gradle.kts" ]; then
+              TOOL="gradle"
+            else
+              echo "::error::No pom.xml or build.gradle(.kts) found in ${{ inputs.working-directory }}"
+              exit 1
+            fi
+          fi
+          echo "tool=$TOOL" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: ${{ inputs.distribution }}
+          java-version: ${{ matrix.java }}
+          cache: ${{ steps.detect.outputs.tool }}
+
+      - name: Run build and tests
+        shell: bash
+        run: |
+          TOOL="${{ steps.detect.outputs.tool }}"
+          ARGS="${{ inputs.args }}"
+
+          if [ "$TOOL" = "gradle" ]; then
+            CMD_ARGS="${ARGS:-test}"
+            if [ -f "./gradlew" ]; then
+              chmod +x ./gradlew
+              ./gradlew $CMD_ARGS
+            else
+              gradle $CMD_ARGS
+            fi
+          elif [ "$TOOL" = "maven" ]; then
+            CMD_ARGS="${ARGS:--B test}"
+            if [ -f "./mvnw" ]; then
+              chmod +x ./mvnw
+              ./mvnw $CMD_ARGS
+            else
+              mvn $CMD_ARGS
+            fi
+          else
+            echo "::error::Unsupported build-tool: $TOOL (use auto, gradle, or maven)"
+            exit 1
+          fi

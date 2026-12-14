@@ -1,0 +1,58 @@
+name: Reusable CI - Go
+
+on:
+  workflow_call:
+    inputs:
+      go-versions:
+        description: "JSON array of Go versions (e.g., '[\"stable\"]' or '[\"1.24\", \"1.25\"]')"
+        type: string
+        default: '["stable"]'
+      working-directory:
+        description: "Directory containing go.mod"
+        type: string
+        default: "."
+      race:
+        description: "Enable Go race detector (-race)"
+        type: boolean
+        default: true
+
+jobs:
+  build-and-test:
+    name: Go ${{ matrix.go }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ${{ fromJSON(inputs.go-versions) }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go }}
+          cache: true
+          cache-dependency-path: ${{ inputs.working-directory }}/go.sum
+
+      - name: Check formatting
+        run: |
+          UNFORMATTED=$(gofmt -l .)
+          if [ -n "$UNFORMATTED" ]; then
+            echo "::error::Unformatted Go files:"
+            echo "$UNFORMATTED"
+            exit 1
+          fi
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run tests
+        run: |
+          if [ "${{ inputs.race }}" = "true" ]; then
+            go test -race -v ./...
+          else
+            go test -v ./...
+          fi
