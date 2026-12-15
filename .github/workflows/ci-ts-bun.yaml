@@ -42,8 +42,12 @@ jobs:
       - name: Typecheck & Lint (if configured)
         run: |
           if [ -f "package.json" ]; then
-            bun -e 'const pkg = await Bun.file("package.json").json(); process.exit(pkg.scripts?.typecheck ? 0 : 1)' && bun run typecheck || true
-            bun -e 'const pkg = await Bun.file("package.json").json(); process.exit(pkg.scripts?.lint ? 0 : 1)' && bun run lint || true
+            if bun -e 'const p = await Bun.file("package.json").json(); process.exit(p.scripts?.typecheck ? 0 : 1)'; then
+              bun run typecheck
+            fi
+            if bun -e 'const p = await Bun.file("package.json").json(); process.exit(p.scripts?.lint ? 0 : 1)'; then
+              bun run lint
+            fi
           fi
 
       - name: Run tests
